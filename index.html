@@ -52,24 +52,29 @@ const paint=pos=>{const s=make("div",undefined,"stage colour-stage"),button=make
 button.onclick=()=>{s.remove();if(pos+1<list.length)requestAnimationFrame(()=>paint(pos+1));else{root.style.background=body.style.background="";then()}};s.append(button);body.append(s)};paint(0)}
 function colourTest(root){const ask=()=>{const card=make("div",undefined,"card");card.append(make("h2",titles[0]),actions("هل كانت الألوان صافية، بلا نقاط أو بقع؟"));root.append(card)};
 colours(()=>{if(isFull()){ask();return}turn(true,()=>turned?colours(ask):ask())})}
+const AWAY_MS=6000,STUCK_MS=25000;
 /** Every cell must feel a finger. ends: only the two ends of the display, the part Safari's bars hide when the phone is upright; the middle starts green, the upright pass tests it. */
 function touchPass(ends,done){const s=stage("touch-stage"),cols=sideways()?16:8,rows=sideways()?8:16,left=new Set();s.style.gridTemplate=`repeat(${rows},1fr)/repeat(${cols},1fr)`;
 for(let i=0;i<cols*rows;i++){const c=make("i",undefined,"cell"),x=i%cols;if(ends&&x>=4&&x<cols-4)c.classList.add("hit");else left.add(c);s.append(c)}
-let idle;
-const end=v=>{clearTimeout(idle);s.remove();done(v)};
-// Nothing lies on the squares. When no new one is coloured for a while, a page asks why, and "continue" goes back to the same squares.
-const wait=()=>{clearTimeout(idle);idle=setTimeout(()=>{const n=stage("turn"),on=make("button","متابعة التلوين","primary"),bad=make("button","جزء لا يستجيب","danger"),skip=make("button","تخطّي","skip");
-on.onclick=()=>{n.remove();wait()};bad.onclick=()=>{n.remove();end("0")};skip.onclick=()=>{n.remove();end("-")};
-n.append(make("h2","لم تكتمل المربعات"),make("p","المربعات الرمادية لم تستجب بعد.","hint"),on,bad,skip)},6000)};
-wait();
-const hit=e=>{e.preventDefault();for(const t of e.touches||[e]){const c=document.elementFromPoint(t.clientX,t.clientY);if(left.delete(c)){c.classList.add("hit");wait()}}if(!left.size)end("1")};
-for(const k of ["touchstart","touchmove"])s.addEventListener(k,hit,{passive:false});s.addEventListener("pointerdown",hit);s.addEventListener("pointermove",e=>{if(e.buttons)hit(e)})}
+let over=false,asking=false,last=Date.now(),lifted=last; // last: newest square; lifted: when the last finger left, 0 while one is down
+// Once only: a finger that is still down keeps sending moves to these squares after they are gone.
+const end=v=>{if(over)return;over=true;clearInterval(timer);s.remove();done(v)};
+// Nothing lies on the squares, and nobody is interrupted while colouring: the page asks only after the finger has been away for a while.
+// A faulty screen can report a finger that is not there, so without any new square it asks in the end anyway.
+const ask=()=>{asking=true;const n=stage("turn"),on=make("button","متابعة التلوين","primary"),bad=make("button","جزء لا يستجيب","danger"),skip=make("button","تخطّي","skip");
+on.onclick=()=>{n.remove();asking=false;last=lifted=Date.now()};bad.onclick=()=>{n.remove();end("0")};skip.onclick=()=>{n.remove();end("-")};
+n.append(make("h2","لم تكتمل المربعات"),make("p","المربعات الرمادية لم تستجب بعد.","hint"),on,bad,skip)};
+const timer=setInterval(()=>{const now=Date.now();if(!asking&&(lifted&&now-lifted>AWAY_MS||now-last>STUCK_MS))ask()},500);
+const hit=e=>{e.preventDefault();for(const t of e.touches||[e]){const c=document.elementFromPoint(t.clientX,t.clientY);if(left.delete(c)){c.classList.add("hit");last=Date.now()}}if(!left.size)end("1")};
+for(const k of ["touchstart","touchmove"])s.addEventListener(k,hit,{passive:false});for(const k of ["touchstart","pointerdown"])s.addEventListener(k,()=>{lifted=0});
+for(const k of ["touchend","touchcancel"])s.addEventListener(k,e=>{if(!e.touches.length)lifted=Date.now()});s.addEventListener("pointerup",e=>{if(e.pointerType==="mouse")lifted=Date.now()});
+s.addEventListener("pointerdown",hit);s.addEventListener("pointermove",e=>{if(e.buttons)hit(e)})}
 function touchTest(card){const upright=()=>touchPass(false,v=>{
 if(v!=="1"||isFull()||turned){finish(v);return}
 box.remove();card.append(make("p","المس أعلى الشاشة وأسفلها، عند شريط المتصفح.","hint"),actions("هل يستجيب الطرفان للمس؟"))});
 const begin=make("button","ابدأ","primary"),skip=make("button","تخطّي","skip"),box=make("div",undefined,"actions one");
 begin.onclick=()=>{if(isFull()||!turned){upright();return}turn(true,()=>turned?touchPass(true,v=>v==="1"?turn(false,upright):finish(v)):upright())};skip.onclick=()=>finish("-");
-box.append(begin,skip);card.append(make("p","ستمتلئ الشاشة بمربعات. مرّر إصبعك على الرمادية حتى تصبح كلها خضراء.","hint"),box)}
+box.append(begin,skip);card.append(make("p","ستمتلئ الشاشة بمربعات. مرّر إصبعك على الرمادية حتى تصبح كلها خضراء. إذا لم يتلوّن مربع، فارفع إصبعك وانتظر قليلًا.","hint"),box)}
 // iPhone 7+ has stereo speakers: in portrait one channel is the top earpiece, the other the bottom speaker.
 // TOP_PAN is the channel that comes out of the top; flip to 1 if a real iPhone shows it reversed.
 const TOP_PAN=-1;
