@@ -20,6 +20,9 @@ button.primary{background:var(--accent);color:#fff}button:disabled,button.primar
 .meter{height:10px;border-radius:5px;background:var(--line);overflow:hidden}.meter i{display:block;height:100%;width:0;background:var(--accent)}audio{width:100%}.preview{width:100%;max-height:34dvh;border-radius:22px;background:#000;object-fit:cover}
 .results{background:var(--panel);border-radius:22px;padding:0 16px}.result{display:flex;width:100%;min-height:46px;align-items:center;justify-content:space-between;padding:8px 0;border-radius:0;background:none;color:var(--ink);font-weight:400}button.result.skip{color:var(--ink)}.result+.result{border-top:1px solid var(--line)}.pass b{color:var(--ok)}.fail b{color:var(--bad)}.skip b{color:var(--muted);font-weight:400}.result-qr{width:min(210px,56vw);margin:0 auto}.result-qr svg{display:block;width:100%;border-radius:14px}.result-code{font:600 30px ui-monospace,monospace;letter-spacing:1px;text-align:center;direction:ltr}
 @media(max-width:350px){main{padding-inline:14px}h2{font-size:28px}}
+/* Short phones: less air, and the answers stay in sight while the rest scrolls. */
+@media(max-height:700px){.dots{margin:6px 0 14px}.card{gap:10px}h2{font-size:26px}.preview{max-height:28dvh}.key{padding:7px 0}.key>span{margin-bottom:3px}.actions{padding-top:8px;gap:8px}}
+@media(max-height:700px) and (min-height:480px){.actions{position:sticky;bottom:0;background:var(--bg)}}
 </style><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"></head>
 <body><main><header><button id="back" class="back" hidden>السابق</button><h1>فحص الجهاز</h1><span id="code" class="code"></span></header><div id="dots" class="dots" aria-hidden="true"></div><section id="screen" class="screen"></section></main>
 <script>
@@ -29,9 +32,9 @@ const titles=["الشاشة","اللمس","السماعات","الميكروفو
 const $=s=>document.querySelector(s),make=(tag,text,cls)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n};
 document.addEventListener("DOMContentLoaded",()=>{const code=new URLSearchParams(location.search).get("code");$("#code").textContent=code||"";$("#back").onclick=()=>goTo(index-1);drawDots();show()});
 function drawDots(){$("h1").textContent=index<steps.length?`اختبار ${index+1} من ${steps.length}`:"انتهى الفحص";$("#back").hidden=!index;const dots=$("#dots");dots.replaceChildren();steps.forEach((_,i)=>dots.append(make("i",undefined,`dot${results[i]!==null||i===index?" done":""}`)))}
-function cleanMedia(){if(stream){stream.getTracks().forEach(t=>t.stop());stream=null}if(recorder&&recorder.state!=="inactive")recorder.stop();recorder=null}
+function cleanMedia(){hush();if(stream){stream.getTracks().forEach(t=>t.stop());stream=null}if(recorder&&recorder.state!=="inactive")recorder.stop();recorder=null}
 function finish(value){results[index]=value;cleanMedia();const next=results.indexOf(null);goTo(next<0?steps.length:next)} // after a repeated test: straight to where the person was
-function goTo(i){cleanMedia();index=i;if(i===steps.length)finalScreen();else{drawDots();show()}}
+function goTo(i){cleanMedia();index=i;scrollTo(0,0);if(i===steps.length)finalScreen();else{drawDots();show()}}
 /** One question per test, always worded so that "yes" means the part works. */
 function actions(question,done=finish){const box=make("div",undefined,"actions"),yes=make("button","نعم","primary"),no=make("button","لا","danger"),skip=make("button","تخطّي","skip");yes.onclick=()=>done("1");no.onclick=()=>done("0");skip.onclick=()=>done("-");box.append(make("p",question,"ask"),yes,no,skip);return box}
 function show(){cleanMedia();const root=$("#screen");root.replaceChildren();if(index===0){colourTest(root);return}const card=make("div",undefined,"card");card.append(make("h2",titles[index]));if(index===1)touchTest(card);if(index===2)speakerTest(card);if(index===3)micTest(card);if(index===4)cameraTest(card,"user");if(index===5)cameraTest(card,"environment");if(index===6)vibrationTest(card);if(index===7)buttonsTest(card);root.append(card)}
@@ -80,7 +83,12 @@ box.append(begin,skip);card.append(make("p","ستمتلئ الشاشة بمرب�
 const TOP_PAN=-1;
 /** iPhone: "playback" plays loud even in silent mode but keeps the microphone shut; recording needs "play-and-record". */
 function sound(type){try{if(navigator.audioSession)navigator.audioSession.type=type}catch{}}
-function tone(pan){sound("playback");audioContext=audioContext||new (window.AudioContext||window.webkitAudioContext)();audioContext.resume();const t=audioContext.currentTime,o=audioContext.createOscillator(),g=audioContext.createGain();o.type="sine";o.frequency.setValueAtTime(660,t);g.gain.setValueAtTime(.3,t);g.gain.exponentialRampToValueAtTime(.001,t+1.5);let node=o.connect(g);if(audioContext.createStereoPanner){const p=audioContext.createStereoPanner();p.pan.value=pan;node=node.connect(p)}node.connect(audioContext.destination);o.start(t);o.stop(t+1.5)}
+// Three seconds of a rising tune at a steady level: long enough to walk the ear to the speaker. A new press replaces the one playing.
+const TUNE=[523,659,784,1047,523,659,784,1047],NOTE_S=.37;let playing=null;
+function hush(){try{playing&&playing.stop()}catch{}playing=null}
+function tone(pan){sound("playback");audioContext=audioContext||new (window.AudioContext||window.webkitAudioContext)();audioContext.resume();hush();const t=audioContext.currentTime,o=audioContext.createOscillator(),g=audioContext.createGain();o.type="triangle";g.gain.setValueAtTime(0,t);
+TUNE.forEach((hz,i)=>{const at=t+i*NOTE_S;o.frequency.setValueAtTime(hz,at);g.gain.linearRampToValueAtTime(.5,at+.03);g.gain.setValueAtTime(.5,at+NOTE_S-.06);g.gain.linearRampToValueAtTime(0,at+NOTE_S)});
+let node=o.connect(g);if(audioContext.createStereoPanner){const p=audioContext.createStereoPanner();p.pan.value=pan;node=node.connect(p)}node.connect(audioContext.destination);o.start(t);o.stop(t+TUNE.length*NOTE_S);playing=o}
 function speakerTest(card){card.append(make("p","أمسك الجهاز بالطول، وارفع الصوت، وأوقف الوضع الصامت.","hint"));const pair=make("div",undefined,"pair");
 for(const [name,pan] of [["السماعة العلوية",TOP_PAN],["السماعة السفلية",-TOP_PAN]]){const b=make("button",name);b.onclick=()=>{try{tone(pan)}catch{}};pair.append(b)}
 card.append(pair,make("p","بعض الأجهزة القديمة لها سماعة سفلية فقط.","hint"),actions("هل سمعت الصوت بوضوح؟"))}
@@ -112,7 +120,8 @@ card.append(make("p",front?"انظر إلى الكاميرا.":"وجّه الك�
 let answer=finish;if(!front)badLenses=[];
 const light=on=>{lit=on;flash.textContent=on?"أطفئ الفلاش":"شغّل الفلاش"};
 /** Opens one camera in place of the last; false when it cannot be opened or the person has already moved on. */
-let turnNo=0;const show=async want=>{const mine=++turnNo;stream&&stream.getTracks().forEach(t=>t.stop());stream=null;light(false);const got=await navigator.mediaDevices.getUserMedia({video:want});if(!card.isConnected||mine!==turnNo){got.getTracks().forEach(t=>t.stop());return false}stream=got;video.srcObject=got;return true};
+const yes=card.querySelector(".actions .primary");yes.disabled=true; // no "yes" for a picture that is not there
+let turnNo=0;const show=async want=>{const mine=++turnNo;stream&&stream.getTracks().forEach(t=>t.stop());stream=null;yes.disabled=true;light(false);const got=await navigator.mediaDevices.getUserMedia({video:want});if(!card.isConnected||mine!==turnNo){got.getTracks().forEach(t=>t.stop());return false}stream=got;video.srcObject=got;yes.disabled=false;return true};
 const main=async()=>{try{return await show(front?{facingMode:"user"}:{facingMode:{exact:"environment"}})}catch(e){if(front)throw e;return show({facingMode:"environment"})}};
 try{if(!await main())return}catch{msg.textContent="تعذّر فتح الكاميرا. تأكد من السماح للصفحة باستخدامها.";return}
 if(front)return;
